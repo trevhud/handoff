@@ -1,0 +1,49 @@
+{
+  "name": "handoff-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that bridges Claude Code, Codex CLI, and Gemini CLI sessions for seamless context handoff",
+  "keywords": [
+    "mcp",
+    "claude",
+    "codex",
+    "gemini",
+    "cli",
+    "ai",
+    "context",
+    "session"
+  ],
+  "author": "Trevor Hudson <trevhud@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/trevhud/handoff.git"
+  },
+  "homepage": "https://github.com/trevhud/handoff#readme",
+  "bugs": {
+    "url": "https://github.com/trevhud/handoff/issues"
+  },
+  "bin": {
+    "handoff": "./handoff.js"
+  },
+  "main": "handoff.js",
+  "files": [
+    "handoff.js",
+    "lib/"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node test-mcp.js",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "preview": "node handoff.js --preview",
+    "http": "node handoff.js --http",
+    "tunnel": "ngrok http 3179",
+    "install-service": "./scripts/install.sh",
+    "uninstall-service": "./scripts/uninstall.sh"
+  },
+  "devDependencies": {
+    "eslint": "^9.16.0"
+  }
+}

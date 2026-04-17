@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [18, 20, 22]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Run linter
+        run: npm run lint
+
+      - name: Run tests
+        run: npm test
+
+      - name: Test MCP protocol
+        run: |
+          echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | node handoff.js 2>/dev/null | grep -q '"protocolVersion"'
+          echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | node handoff.js 2>/dev/null | grep -q '"get_claude_session"'
