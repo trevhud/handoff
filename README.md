@@ -1,10 +1,9 @@
 # Handoff
 
 [![CI](https://github.com/trevhud/handoff/actions/workflows/ci.yml/badge.svg)](https://github.com/trevhud/handoff/actions/workflows/ci.yml)
-[![npm version](https://img.shields.io/npm/v/handoff-mcp.svg)](https://www.npmjs.com/package/handoff-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A lightweight MCP server that enables seamless context handoff between Claude Code, Codex CLI, Gemini CLI, and Cursor Agent. Pick up exactly where you left off when switching between AI coding assistants.
+A lightweight MCP server that enables seamless context handoff between Claude Code, Codex CLI, Gemini CLI, Cursor Agent, and the Claude desktop app (Chat, Cowork, and Code surfaces). Pick up exactly where you left off when switching between AI coding assistants.
 
 ## Why Handoff?
 
@@ -14,15 +13,27 @@ Handoff solves this by exposing your recent session history as MCP tools, lettin
 
 ## Install
 
+Handoff runs from source — clone the repo and point your MCP client at
+`handoff.js`. The server has **no runtime dependencies**, so no install step is
+needed to run it (the lone `devDependency`, ESLint, is only for linting/tests).
+
+> **Note:** the `handoff-mcp` name on npm is an unrelated third-party project —
+> do **not** `npm install -g handoff-mcp` or `npx handoff-mcp`. Use the local
+> clone as shown below.
+
 ```bash
-npm install -g handoff-mcp
+git clone https://github.com/trevhud/handoff.git
+cd handoff
+
+# Preview the sessions it can see (no install required):
+node handoff.js --preview
 ```
 
-Or run directly with npx:
-
-```bash
-npx handoff-mcp --preview
-```
+In the MCP config snippets below, replace `/path/to/handoff/handoff.js` with the
+absolute path to your clone. Use an absolute path for `command` too if `node`
+isn't on your launcher's `PATH` — GUI apps (e.g. Claude Desktop) and `nvm`-based
+setups often don't inherit it, so prefer something stable like
+`/opt/homebrew/bin/node`.
 
 ## Quick Start
 
@@ -34,8 +45,24 @@ Add to your `~/.claude.json`:
 {
   "mcpServers": {
     "handoff": {
-      "command": "npx",
-      "args": ["-y", "handoff-mcp"]
+      "command": "node",
+      "args": ["/path/to/handoff/handoff.js"]
+    }
+  }
+}
+```
+
+### Add to the Claude desktop app
+
+Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS),
+then fully quit and reopen the app:
+
+```json
+{
+  "mcpServers": {
+    "handoff": {
+      "command": "/opt/homebrew/bin/node",
+      "args": ["/path/to/handoff/handoff.js"]
     }
   }
 }
@@ -50,8 +77,8 @@ Add to your MCP config:
   "servers": {
     "handoff": {
       "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "handoff-mcp"]
+      "command": "node",
+      "args": ["/path/to/handoff/handoff.js"]
     }
   }
 }
