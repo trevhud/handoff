@@ -4,8 +4,8 @@
 
 - `handoff.js`: main MCP server entry point and CLI (`handoff` bin).
 - `lib/`: implementation modules for each supported assistant and shared helpers:
-  - `claude.js`, `claude-desktop.js`, `codex.js`, `gemini.js`, `chatgpt.js`, `cursor-agent.js`
-  - `utils.js`, `cookies.js`, `external-save.js`
+  - `claude.js`, `claude-desktop.js`, `cowork.js`, `claude-code-desktop.js`, `codex.js`, `gemini.js`, `chatgpt.js`, `cursor-agent.js`
+  - `claude-app.js` (desktop account discovery), `utils.js`, `cli.js`, `session-ops.js`, `cookies.js`, `external-save.js`
 - `scripts/`: install/uninstall helpers for running Handoff as a service.
 - `test-mcp.js`: integration-style tests that exercise MCP protocol.
 - `eslint.config.js`: repository-wide lint configuration.

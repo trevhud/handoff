@@ -14,6 +14,8 @@ const gemini = require('./lib/gemini');
 const claudeDesktop = require('./lib/claude-desktop');
 const chatgpt = require('./lib/chatgpt');
 const cursorAgent = require('./lib/cursor-agent');
+const cowork = require('./lib/cowork');
+const claudeCodeDesktop = require('./lib/claude-code-desktop');
 const externalSave = require('./lib/external-save');
 const { listSessionsForFolder, getSessionForFolder } = require('./lib/session-ops');
 const { runCli } = require('./lib/cli');
@@ -24,7 +26,7 @@ const DEFAULT_PROTOCOL_VERSION = '2024-11-05';
 const HTTP_PORT = process.env.HANDOFF_PORT || 3179;
 
 // Server instructions - helps LLMs know when to use handoff tools
-const SERVER_INSTRUCTIONS = 'Use this server when users ask to "take over from", "continue from", "pick up where X left off", or "see what X was working on" (where X is claude, codex, gemini, chatgpt, claude-desktop, or cursor). Call the appropriate get_*_session tool to retrieve their session context.';
+const SERVER_INSTRUCTIONS = 'Use this server when users ask to "take over from", "continue from", "pick up where X left off", or "see what X was working on" (where X is claude, codex, gemini, chatgpt, cursor, or a Claude desktop surface: chat/claude-desktop, cowork, or claude code). Call the appropriate get_*_session tool to retrieve their session context.';
 
 // Tool definitions
 const TOOLS = [
@@ -57,10 +59,46 @@ const TOOLS = [
   },
   {
     name: 'get_claude_desktop_session',
-    description: 'Return the latest Claude Desktop (claude.ai) conversation markdown (or a placeholder message if none). Call this when asked to "take over from claude desktop", "continue from claude.ai", or "see what was discussed in Claude Desktop".',
+    description: 'Return the latest Claude Desktop Chat (claude.ai) conversation markdown (or a placeholder message if none). Searches both the work and personal accounts and returns the most recent, unless an account is specified. Call this when asked to "take over from claude desktop", "continue from claude.ai", or "see what was discussed in Claude Chat".',
     inputSchema: {
       type: 'object',
-      properties: {},
+      properties: {
+        account: {
+          type: 'string',
+          enum: ['work', 'personal'],
+          description: 'Optional: restrict to the work or personal desktop account.',
+        },
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'get_claude_cowork_session',
+    description: 'Return the latest Claude Cowork (agent mode) session markdown from the desktop app (or a placeholder message if none). Searches both accounts by default. Call this when asked to "take over from cowork", "continue from claude cowork", or "see what cowork was working on".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        account: {
+          type: 'string',
+          enum: ['work', 'personal'],
+          description: 'Optional: restrict to the work or personal desktop account.',
+        },
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'get_claude_code_session',
+    description: 'Return the latest Claude Code session started from the desktop app, resolved to its transcript (or a placeholder if none). Spans all project folders and both accounts. Call this when asked to "take over from claude code desktop" or "see the last thing I did in desktop Claude Code".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        account: {
+          type: 'string',
+          enum: ['work', 'personal'],
+          description: 'Optional: restrict to the work or personal desktop account.',
+        },
+      },
       required: [],
     },
   },
@@ -90,19 +128,24 @@ const TOOLS = [
       properties: {
         folder_path: {
           type: 'string',
-          description: 'Path to the project folder (absolute, relative, or ~/...)',
+          description: 'Path to the project folder (absolute, relative, or ~/...). Required for claude/codex/gemini/cursor; optional for cowork/claude-code (omit to get the newest across all folders).',
         },
         cli_type: {
           type: 'string',
-          enum: ['claude', 'codex', 'gemini', 'cursor'],
-          description: 'Which CLI session to retrieve (the AI should pass its own type)',
+          enum: ['claude', 'codex', 'gemini', 'cursor', 'cowork', 'claude-code'],
+          description: 'Which CLI session to retrieve (the AI should pass its own type). cowork/claude-code read desktop-app surfaces and may be used without a project match.',
         },
         session_id: {
           type: 'string',
           description: 'Optional session id returned by list_sessions_from_folder (typically a file path)',
         },
+        account: {
+          type: 'string',
+          enum: ['work', 'personal'],
+          description: 'Optional: for cowork/claude-code, restrict to the work or personal desktop account.',
+        },
       },
-      required: ['folder_path', 'cli_type'],
+      required: ['cli_type'],
     },
   },
   {
@@ -113,19 +156,24 @@ const TOOLS = [
       properties: {
         folder_path: {
           type: 'string',
-          description: 'Path to the project folder (absolute, relative, or ~/...)',
+          description: 'Path to the project folder (absolute, relative, or ~/...). Required for claude/codex/gemini/cursor; optional for cowork/claude-code (omit to list the newest across all folders).',
         },
         cli_type: {
           type: 'string',
-          enum: ['claude', 'codex', 'gemini', 'cursor'],
-          description: 'Which CLI sessions to list (claude/codex/gemini/cursor)',
+          enum: ['claude', 'codex', 'gemini', 'cursor', 'cowork', 'claude-code'],
+          description: 'Which CLI sessions to list (claude/codex/gemini/cursor/cowork/claude-code)',
         },
         limit: {
           type: 'integer',
           description: 'Max number of sessions to list (default: 5)',
         },
+        account: {
+          type: 'string',
+          enum: ['work', 'personal'],
+          description: 'Optional: for cowork/claude-code, restrict to the work or personal desktop account.',
+        },
       },
-      required: ['folder_path', 'cli_type'],
+      required: ['cli_type'],
     },
   },
   {
@@ -263,6 +311,18 @@ async function handleRequest(msg, options = {}) {
           description: 'Latest Cursor Agent conversation from ~/.cursor/projects',
           mimeType: 'text/markdown',
         },
+        {
+          uri: cowork.RESOURCE_URI,
+          name: 'handoff – Claude Cowork last session',
+          description: 'Latest Claude Cowork (agent mode) session from the desktop app',
+          mimeType: 'text/markdown',
+        },
+        {
+          uri: claudeCodeDesktop.RESOURCE_URI,
+          name: 'handoff – Claude Code (desktop) last session',
+          description: 'Latest Claude Code session started from the desktop app',
+          mimeType: 'text/markdown',
+        },
       ];
 
       return { jsonrpc: '2.0', id, result: { resources } };
@@ -288,6 +348,10 @@ async function handleRequest(msg, options = {}) {
         res = chatgpt.readSession();
       } else if (params.uri === cursorAgent.RESOURCE_URI) {
         res = cursorAgent.readSession();
+      } else if (params.uri === cowork.RESOURCE_URI) {
+        res = cowork.readSession();
+      } else if (params.uri === claudeCodeDesktop.RESOURCE_URI) {
+        res = claudeCodeDesktop.readSession();
       } else {
         return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Unknown resource' } };
       }
@@ -335,7 +399,13 @@ async function handleRequest(msg, options = {}) {
         res = gemini.readSession();
         break;
       case 'get_claude_desktop_session':
-        res = await claudeDesktop.readSession();
+        res = await claudeDesktop.readSession({ account: params?.arguments?.account });
+        break;
+      case 'get_claude_cowork_session':
+        res = cowork.readSession({ account: params?.arguments?.account });
+        break;
+      case 'get_claude_code_session':
+        res = claudeCodeDesktop.readSession({ account: params?.arguments?.account });
         break;
       case 'get_chatgpt_session':
         res = chatgpt.readSession();
@@ -344,9 +414,9 @@ async function handleRequest(msg, options = {}) {
         res = cursorAgent.readSession();
         break;
       case 'get_session_from_folder':
-        const { folder_path, cli_type, session_id } = params?.arguments || {};
+        const { folder_path, cli_type, session_id, account: getAccount } = params?.arguments || {};
         {
-          const result = getSessionForFolder(folder_path, cli_type, session_id);
+          const result = getSessionForFolder(folder_path, cli_type, session_id, { account: getAccount });
           if (result.error) {
             res = { text: result.error };
           } else {
@@ -355,9 +425,9 @@ async function handleRequest(msg, options = {}) {
         }
         break;
       case 'list_sessions_from_folder':
-        const { folder_path: listFolder, cli_type: listType, limit } = params?.arguments || {};
+        const { folder_path: listFolder, cli_type: listType, limit, account: listAccount } = params?.arguments || {};
         {
-          const result = listSessionsForFolder(listFolder, listType, limit);
+          const result = listSessionsForFolder(listFolder, listType, limit, { account: listAccount });
           if (result.error) {
             res = { text: result.error };
           } else {
@@ -595,15 +665,15 @@ process.on('unhandledRejection', (reason) => {
 // Parse arguments
 const args = process.argv.slice(2);
 
-// CLI mode (list/get/latest)
-const cliResult = runCli(args);
-if (cliResult.handled) {
-  process.exit(cliResult.exitCode);
-}
+(async () => {
+  // CLI mode (list/get/latest)
+  const cliResult = await runCli(args);
+  if (cliResult.handled) {
+    process.exit(cliResult.exitCode);
+  }
 
-// Preview mode: print sessions to stdout and exit
-if (args.includes('--preview')) {
-  (async () => {
+  // Preview mode: print sessions to stdout and exit
+  if (args.includes('--preview')) {
     try {
       console.log('=== Claude Code ===');
       console.log(claude.readSession().text);
@@ -614,9 +684,15 @@ if (args.includes('--preview')) {
       console.log('=== Gemini CLI ===');
       console.log(gemini.readSession().text);
       console.log('\n---\n');
-      console.log('=== Claude Desktop ===');
+      console.log('=== Claude Desktop (Chat) ===');
       const claudeDesktopRes = await claudeDesktop.readSession();
       console.log(claudeDesktopRes.text);
+      console.log('\n---\n');
+      console.log('=== Claude Cowork ===');
+      console.log(cowork.readSession().text);
+      console.log('\n---\n');
+      console.log('=== Claude Code (desktop) ===');
+      console.log(claudeCodeDesktop.readSession().text);
       console.log('\n---\n');
       console.log('=== ChatGPT ===');
       const chatgptRes = chatgpt.readSession();
@@ -629,11 +705,11 @@ if (args.includes('--preview')) {
       console.error(err.message);
       process.exit(1);
     }
-  })();
-} else if (args.includes('--http')) {
-  // HTTP mode for ChatGPT Desktop
-  startHttpTransport();
-} else {
-  // Default: STDIO mode for Claude Desktop
-  startStdioTransport();
-}
+  } else if (args.includes('--http')) {
+    // HTTP mode for ChatGPT Desktop
+    startHttpTransport();
+  } else {
+    // Default: STDIO mode for Claude Desktop
+    startStdioTransport();
+  }
+})();
